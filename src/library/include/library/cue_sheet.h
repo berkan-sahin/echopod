@@ -18,8 +18,8 @@ enum {
     CUE_STORE_DATA = CUE_STORE_HEADER + CUE_STORE_SLOTS * CUE_STORE_SLOT,
     CUE_STORE_VERSION = 1,
     CUE_ENTRY_HEADER = 4,
-    CUE_ENTRY_ROW = 16,
-    CUE_ENTRY_TEXT = 1
+    CUE_ENTRY_GAP = 2,
+    CUE_ENTRY_ROW = 16
 };
 
 typedef enum CueField {
@@ -51,6 +51,7 @@ typedef struct CueSheet {
 
 bool cue_sheet_read(CueSheet *sheet, PlaylistReader *reader, ByteSource source, uint32_t size,
                     const char *audio_name, bool named, char *line, uint32_t line_capacity);
+uint32_t cue_sheet_rows_at(uint32_t count);
 uint32_t cue_sheet_entry_size(const CueSheet *sheet);
 bool cue_sheet_write(const CueSheet *sheet, ByteSink sink, uint32_t offset, uint8_t *buffer,
                      uint32_t capacity);

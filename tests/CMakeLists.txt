@@ -207,6 +207,11 @@ echo_add_unit_test(NAME test_spoken_word
     LIBRARIES echo_app echo_library_fixtures
     PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
 )
+echo_add_unit_test(NAME test_cue_album
+    SOURCES app/test_cue_album.c app/fake_hal.c
+    LIBRARIES echo_app echo_library_fixtures
+    PRIVATE_INCLUDES ${PROJECT_SOURCE_DIR}/src/app
+)
 echo_add_unit_test(NAME test_cover_cache
     SOURCES app/test_cover_cache.c app/fake_hal.c
     LIBRARIES echo_app echo_library_fixtures

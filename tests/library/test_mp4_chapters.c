@@ -19,7 +19,7 @@ typedef struct ChapterSpec {
     const char *title;
 } ChapterSpec;
 
-static Mp4Chapters chapters;
+static Chapters chapters;
 
 static void put8(Buffer *buffer, uint8_t value)
 {
@@ -128,9 +128,9 @@ static void chapters_come_with_their_starts(void)
     book_with_moov_first(&buffer);
     CHECK(read_chapters(&buffer));
     CHECK_EQUAL(3, chapters.count);
-    CHECK_EQUAL(0, mp4_chapter_start_ms(&chapters, 0));
-    CHECK_EQUAL(90000, mp4_chapter_start_ms(&chapters, 1));
-    CHECK_EQUAL(180000, mp4_chapter_start_ms(&chapters, 2));
+    CHECK_EQUAL(0, chapter_start_ms(&chapters, 0));
+    CHECK_EQUAL(90000, chapter_start_ms(&chapters, 1));
+    CHECK_EQUAL(180000, chapter_start_ms(&chapters, 2));
 }
 
 static void a_position_belongs_to_the_last_chapter_that_started(void)
@@ -139,12 +139,12 @@ static void a_position_belongs_to_the_last_chapter_that_started(void)
     buffer.size = 0;
     book_with_moov_first(&buffer);
     CHECK(read_chapters(&buffer));
-    CHECK_EQUAL(0, mp4_chapter_at(&chapters, 0));
-    CHECK_EQUAL(0, mp4_chapter_at(&chapters, 89999));
-    CHECK_EQUAL(1, mp4_chapter_at(&chapters, 90000));
-    CHECK_EQUAL(1, mp4_chapter_at(&chapters, 179999));
-    CHECK_EQUAL(2, mp4_chapter_at(&chapters, 180000));
-    CHECK_EQUAL(2, mp4_chapter_at(&chapters, UINT32_MAX));
+    CHECK_EQUAL(0, chapter_at(&chapters, 0));
+    CHECK_EQUAL(0, chapter_at(&chapters, 89999));
+    CHECK_EQUAL(1, chapter_at(&chapters, 90000));
+    CHECK_EQUAL(1, chapter_at(&chapters, 179999));
+    CHECK_EQUAL(2, chapter_at(&chapters, 180000));
+    CHECK_EQUAL(2, chapter_at(&chapters, UINT32_MAX));
 }
 
 static void a_position_before_the_first_chapter_belongs_to_it(void)
@@ -155,7 +155,7 @@ static void a_position_before_the_first_chapter_belongs_to_it(void)
     put_ftyp(&buffer);
     put_moov(&buffer, LATE, 2);
     CHECK(read_chapters(&buffer));
-    CHECK_EQUAL(0, mp4_chapter_at(&chapters, 100));
+    CHECK_EQUAL(0, chapter_at(&chapters, 100));
 }
 
 static void a_moov_after_the_media_is_found(void)
@@ -195,8 +195,7 @@ static void more_chapters_than_are_kept_are_counted_but_not_placed(void)
     put_moov(&buffer, many, MP4_CHAPTERS_MAX);
     CHECK(read_chapters(&buffer));
     CHECK_EQUAL(MP4_CHAPTERS_MAX, chapters.count);
-    CHECK_EQUAL((MP4_CHAPTERS_KEPT - 1) * 1000,
-                mp4_chapter_start_ms(&chapters, MP4_CHAPTERS_KEPT - 1));
+    CHECK_EQUAL((CHAPTERS_KEPT - 1) * 1000, chapter_start_ms(&chapters, CHAPTERS_KEPT - 1));
 }
 
 static void a_chapter_longer_than_the_gap_can_hold_is_refused(void)
@@ -268,6 +267,19 @@ static void a_failing_source_reads_as_none(void)
     CHECK_EQUAL(0, chapters.count);
 }
 
+static void cue_frames_give_exact_milliseconds(void)
+{
+    Chapters cue = {.count = 3, .step = 1, .gaps = {0, 5057, 12644}};
+    CHECK_EQUAL(0, chapter_start_ms(&cue, 0));
+    CHECK_EQUAL(67426, chapter_start_ms(&cue, 1));
+    CHECK_EQUAL(236013, chapter_start_ms(&cue, 2));
+    CHECK_EQUAL(0, chapter_at(&cue, 67425));
+    CHECK_EQUAL(1, chapter_at(&cue, 67426));
+    CHECK_EQUAL(2, chapter_at(&cue, 236013));
+    Chapters coarse = {.count = 2, .step = 2, .gaps = {0, 40000}};
+    CHECK_EQUAL(1066666, chapter_start_ms(&coarse, 1));
+}
+
 int main(void)
 {
     static const TestCase cases[] = {
@@ -282,6 +294,7 @@ int main(void)
         TEST_CASE(chapters_that_go_back_in_time_are_refused),
         TEST_CASE(a_damaged_file_is_never_read_outside_itself),
         TEST_CASE(a_failing_source_reads_as_none),
+        TEST_CASE(cue_frames_give_exact_milliseconds),
     };
     return test_run_all(cases, TEST_CASE_COUNT(cases));
 }

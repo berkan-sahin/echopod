@@ -62,12 +62,12 @@ class CueSheetTest(unittest.TestCase):
     def test_an_entry_holds_the_rows_and_their_texts(self):
         entry = cue_sheet.entry_bytes(cue_sheet.read_sheet(ALBUM, "Album.flac"))
         texts = b"Speak to Me\0Breathe\0Pink Floyd & Friends\0On the Run\0"
-        self.assertEqual(4 + 3 * 16 + len(texts), len(entry))
-        self.assertEqual((3, cue_sheet.ENTRY_TEXT), struct.unpack_from("<HH", entry))
-        first = 4 + 3 * 16
-        self.assertEqual((0, 0, first, 0), struct.unpack_from("<IIII", entry, 4))
+        self.assertEqual(12 + 3 * 16 + len(texts), len(entry))
+        self.assertEqual((3, 1, 0, 5057, 12644, 0), struct.unpack_from("<6H", entry))
+        first = 12 + 3 * 16
+        self.assertEqual((0, 0, first, 0), struct.unpack_from("<IIII", entry, 12))
         self.assertEqual(((60 + 7) * 75 + 32, (60 + 5) * 75 + 70, first + 12, first + 20),
-                         struct.unpack_from("<IIII", entry, 20))
+                         struct.unpack_from("<IIII", entry, 28))
         self.assertEqual(texts, entry[first:])
 
     def test_several_files_take_the_tracks_of_the_matching_one(self):
@@ -96,7 +96,7 @@ class CueSheetTest(unittest.TestCase):
         self.assertFalse(sheet.text)
         self.assertEqual("", sheet.album["performer"])
         self.assertEqual(["", ""], [track.title for track in sheet.tracks])
-        self.assertEqual(4 + 2 * 16, len(cue_sheet.entry_bytes(sheet)))
+        self.assertEqual(8 + 2 * 16, len(cue_sheet.entry_bytes(sheet)))
 
     def test_times_out_of_order_reject_the_sheet(self):
         text = b"FILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 02:00:00\nTRACK 02 AUDIO\nINDEX 01 01:00:00\n"

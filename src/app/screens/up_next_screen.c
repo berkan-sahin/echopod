@@ -142,7 +142,7 @@ static void load_chapter_row(UpNextScreen *up_next, int row, int index)
     const char *arguments[] = {number, total};
     StringBuilder builder = string_builder_make(up_next->labels[row], UP_NEXT_LABEL_CAPACITY);
     i18n_format(&builder, STR_MENU_CHAPTER_PROGRESS, arguments, 2);
-    format_duration(mp4_chapter_start_ms(&player->chapters, (uint16_t)index), up_next->details[row],
+    format_duration(chapter_start_ms(&player->chapters, (uint16_t)index), up_next->details[row],
                     UP_NEXT_DETAIL_CAPACITY);
 }
 
@@ -224,7 +224,7 @@ static ScreenAction select_row(void *context, int index)
     QueueWalk walk = start_walk(player);
     if (up_next->chapters) {
         if (!chapters_changed(up_next) && index < player->chapters.count) {
-            player_seek(player, mp4_chapter_start_ms(&player->chapters, (uint16_t)index));
+            player_seek(player, chapter_start_ms(&player->chapters, (uint16_t)index));
         }
         return screen_action_pop();
     }

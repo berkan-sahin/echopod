@@ -105,14 +105,19 @@ static void an_entry_holds_the_rows_and_their_texts(void)
     uint32_t size = cue_sheet_entry_size(&sheet);
     uint32_t texts = sizeof "Speak to Me" + sizeof "Breathe" + sizeof "Pink Floyd & Friends" +
                      sizeof "On the Run";
-    CHECK_EQUAL(CUE_ENTRY_HEADER + 3 * CUE_ENTRY_ROW + texts, size);
+    CHECK_EQUAL(12, cue_sheet_rows_at(3));
+    CHECK_EQUAL(12 + 3 * CUE_ENTRY_ROW + texts, size);
     memset(output, 0xAA, sizeof output);
     uint8_t staging[STAGING];
     CHECK(cue_sheet_write(&sheet, (ByteSink){write_output, NULL}, 100, staging, sizeof staging));
     CHECK_EQUAL(3, output[100] | output[101] << 8);
-    CHECK_EQUAL(CUE_ENTRY_TEXT, output[102] | output[103] << 8);
-    uint32_t rows = 100 + CUE_ENTRY_HEADER;
-    uint32_t first_text = CUE_ENTRY_HEADER + 3 * CUE_ENTRY_ROW;
+    CHECK_EQUAL(1, output[102] | output[103] << 8);
+    CHECK_EQUAL(0, output[104] | output[105] << 8);
+    CHECK_EQUAL(5057, output[106] | output[107] << 8);
+    CHECK_EQUAL(12644, output[108] | output[109] << 8);
+    CHECK_EQUAL(0, output[110] | output[111] << 8);
+    uint32_t rows = 100 + 12;
+    uint32_t first_text = 12 + 3 * CUE_ENTRY_ROW;
     CHECK_EQUAL(sheet.tracks[1].start, u32_at(rows + CUE_ENTRY_ROW));
     CHECK_EQUAL(sheet.tracks[1].pregap, u32_at(rows + CUE_ENTRY_ROW + 4));
     CHECK_EQUAL(first_text, u32_at(rows + 8));
@@ -197,7 +202,7 @@ static void windows_1252_keeps_the_times_and_drops_the_text(void)
     CHECK_EQUAL(0, sheet.album[CUE_TITLE]);
     CHECK_EQUAL(0, sheet.tracks[0].title);
     CHECK_EQUAL(5 * 60 * 75 + 28 * 75, sheet.tracks[1].start);
-    CHECK_EQUAL(CUE_ENTRY_HEADER + 2 * CUE_ENTRY_ROW, cue_sheet_entry_size(&sheet));
+    CHECK_EQUAL(8 + 2 * CUE_ENTRY_ROW, cue_sheet_entry_size(&sheet));
 }
 
 static void times_out_of_order_reject_the_sheet(void)

@@ -76,7 +76,7 @@ static bool find_chpl(ByteSource source, uint32_t size, Atom *chpl)
            find_child(source, size, udta.body, udta.end, TYPE_CHPL, chpl);
 }
 
-static bool read_entries(Mp4Chapters *chapters, ByteSource source, uint32_t size, const Atom *chpl,
+static bool read_entries(Chapters *chapters, ByteSource source, uint32_t size, const Atom *chpl,
                          uint32_t count)
 {
     uint32_t cursor = chpl->body + CHPL_ENTRIES_AT;
@@ -95,11 +95,11 @@ static bool read_entries(Mp4Chapters *chapters, ByteSource source, uint32_t size
             return false;
         }
         uint32_t seconds = start_ms / MS_PER_SECOND;
-        if (index < MP4_CHAPTERS_KEPT) {
+        if (index < CHAPTERS_KEPT) {
             if (seconds - previous_seconds > UINT16_MAX) {
                 return false;
             }
-            chapters->gap_seconds[index] = (uint16_t)(seconds - previous_seconds);
+            chapters->gaps[index] = (uint16_t)(seconds - previous_seconds);
         }
         previous = start_ms;
         previous_seconds = seconds;
@@ -108,11 +108,12 @@ static bool read_entries(Mp4Chapters *chapters, ByteSource source, uint32_t size
     return true;
 }
 
-bool mp4_chapters_read(Mp4Chapters *chapters, ByteSource source, uint32_t size)
+bool mp4_chapters_read(Chapters *chapters, ByteSource source, uint32_t size)
 {
     Atom chpl;
     uint8_t head[CHPL_ENTRIES_AT];
     chapters->count = 0;
+    chapters->step = CHAPTER_FRAMES_PER_SECOND;
     if (!find_chpl(source, size, &chpl) || chpl.end - chpl.body < sizeof head ||
         !read_at(source, size, chpl.body, head, sizeof head)) {
         return false;
@@ -125,22 +126,27 @@ bool mp4_chapters_read(Mp4Chapters *chapters, ByteSource source, uint32_t size)
     return true;
 }
 
-uint32_t mp4_chapter_start_ms(const Mp4Chapters *chapters, uint16_t index)
+static uint32_t frames_ms(uint32_t frames)
 {
-    uint32_t seconds = 0;
-    for (uint16_t at = 0; at <= index && at < MP4_CHAPTERS_KEPT; at++) {
-        seconds += chapters->gap_seconds[at];
-    }
-    return seconds * MS_PER_SECOND;
+    return frames / 3 * 40 + frames % 3 * 40 / 3;
 }
 
-uint16_t mp4_chapter_at(const Mp4Chapters *chapters, uint32_t position_ms)
+uint32_t chapter_start_ms(const Chapters *chapters, uint16_t index)
 {
-    uint32_t seconds = 0;
+    uint32_t units = 0;
+    for (uint16_t at = 0; at <= index && at < CHAPTERS_KEPT; at++) {
+        units += chapters->gaps[at];
+    }
+    return frames_ms(units * chapters->step);
+}
+
+uint16_t chapter_at(const Chapters *chapters, uint32_t position_ms)
+{
+    uint32_t units = 0;
     uint16_t found = 0;
-    for (uint16_t index = 0; index < chapters->count && index < MP4_CHAPTERS_KEPT; index++) {
-        seconds += chapters->gap_seconds[index];
-        if (index > 0 && seconds * MS_PER_SECOND > position_ms) {
+    for (uint16_t index = 0; index < chapters->count && index < CHAPTERS_KEPT; index++) {
+        units += chapters->gaps[index];
+        if (index > 0 && frames_ms(units * chapters->step) > position_ms) {
             break;
         }
         found = index;

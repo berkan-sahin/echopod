@@ -73,7 +73,8 @@ typedef struct Player {
     HalAudioRefusal refusal;
     bool spoken;
     PlayerResume resume;
-    Mp4Chapters chapters;
+    Chapters chapters;
+    uint32_t cue_entry;
 } Player;
 
 extern const char PLAYER_RESUME_PATH[];

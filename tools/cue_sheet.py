@@ -21,8 +21,8 @@ STORE_SLOTS = 4096
 STORE_DATA = STORE_HEADER.size + STORE_SLOTS * STORE_SLOT.size
 STORE_BYTES = 1024 * 1024
 ENTRY_HEAD = struct.Struct("<HH")
+ENTRY_GAP = struct.Struct("<H")
 ENTRY_ROW = struct.Struct("<IIII")
-ENTRY_TEXT = 1
 
 ALBUM_FIELDS = ("title", "performer", "date", "genre", "disc")
 REM_FIELDS = {"date": "date", "genre": "genre", "discnumber": "disc"}
@@ -260,10 +260,27 @@ def text_size(text):
     return len(text.encode("utf-8")) + 1 if text else 0
 
 
+def rows_at(count):
+    return (ENTRY_HEAD.size + count * ENTRY_GAP.size + 3) & ~3
+
+
+def step_of(sheet):
+    starts = [0] + [track.start for track in sheet.tracks]
+    return max(later - earlier for earlier, later in zip(starts, starts[1:])) // 0xFFFF + 1
+
+
 def entry_bytes(sheet):
-    rows = bytearray(ENTRY_HEAD.pack(len(sheet.tracks), ENTRY_TEXT if sheet.text else 0))
+    """An entry: the player's chapter table (count, step and gaps in step frames), then a row
+    per track (start and pregap in CUE frames, title and performer offsets), then the texts."""
+    count = len(sheet.tracks)
+    step = step_of(sheet)
+    units = [0] + [track.start // step for track in sheet.tracks]
+    rows = bytearray(ENTRY_HEAD.pack(count, step))
+    for earlier, later in zip(units, units[1:]):
+        rows += ENTRY_GAP.pack(later - earlier)
+    rows += bytes(rows_at(count) - len(rows))
     texts = bytearray()
-    at = ENTRY_HEAD.size + len(sheet.tracks) * ENTRY_ROW.size
+    at = rows_at(count) + count * ENTRY_ROW.size
     for track in sheet.tracks:
         places = []
         for text in (track.title, track.performer):

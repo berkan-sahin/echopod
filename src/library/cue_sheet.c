@@ -339,9 +339,26 @@ static uint32_t text_size(const CueSheet *sheet, uint16_t offset)
     return offset == 0 ? 0 : length_of(sheet->pool + offset) + 1;
 }
 
+uint32_t cue_sheet_rows_at(uint32_t count)
+{
+    return (CUE_ENTRY_HEADER + count * CUE_ENTRY_GAP + 3) & ~3u;
+}
+
+static uint32_t step_of(const CueSheet *sheet)
+{
+    uint32_t widest = 0;
+    uint32_t previous = 0;
+    for (uint8_t index = 0; index < sheet->count; index++) {
+        uint32_t gap = sheet->tracks[index].start - previous;
+        widest = gap > widest ? gap : widest;
+        previous = sheet->tracks[index].start;
+    }
+    return widest / UINT16_MAX + 1;
+}
+
 uint32_t cue_sheet_entry_size(const CueSheet *sheet)
 {
-    uint32_t size = CUE_ENTRY_HEADER + (uint32_t)sheet->count * CUE_ENTRY_ROW;
+    uint32_t size = cue_sheet_rows_at(sheet->count) + (uint32_t)sheet->count * CUE_ENTRY_ROW;
     for (uint8_t index = 0; index < sheet->count; index++) {
         size += text_size(sheet, sheet->tracks[index].title) +
                 text_size(sheet, sheet->tracks[index].performer);
@@ -450,9 +467,17 @@ bool cue_sheet_write(const CueSheet *sheet, ByteSink sink, uint32_t offset, uint
                .capacity = capacity,
                .used = 0,
                .ok = true};
-    put_word(&out, sheet->count, 2);
-    put_word(&out, sheet->text ? CUE_ENTRY_TEXT : 0, 2);
-    uint32_t at = CUE_ENTRY_HEADER + (uint32_t)sheet->count * CUE_ENTRY_ROW;
+    uint32_t step = step_of(sheet);
+    uint32_t previous = 0;
+    put_word(&out, sheet->count, CUE_ENTRY_GAP);
+    put_word(&out, step, CUE_ENTRY_GAP);
+    for (uint8_t index = 0; index < sheet->count; index++) {
+        put_word(&out, sheet->tracks[index].start / step - previous, CUE_ENTRY_GAP);
+        previous = sheet->tracks[index].start / step;
+    }
+    uint32_t at = cue_sheet_rows_at(sheet->count);
+    put_word(&out, 0, at - CUE_ENTRY_HEADER - (uint32_t)sheet->count * CUE_ENTRY_GAP);
+    at += (uint32_t)sheet->count * CUE_ENTRY_ROW;
     for (uint8_t index = 0; index < sheet->count; index++) {
         const CueTrack *track = &sheet->tracks[index];
         put_word(&out, track->start, 4);

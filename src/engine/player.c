@@ -4,14 +4,22 @@
 #include <stddef.h>
 
 #include "core/format.h"
+#include "core/hash.h"
 #include "core/i18n.h"
 #include "core/string_builder.h"
+#include "engine/library_store.h"
 #include "hal/storage.h"
+#include "library/cue_sheet.h"
 #include "playback/resume_state.h"
 #include "playback/spoken.h"
 
 const char PLAYER_RESUME_PATH[] = "/.echo/resume.bin";
 const char PLAYER_UP_NEXT_PATH[] = "/.echo/upnext.bin";
+
+enum {
+    CUE_SLOTS_READ = 32,
+    CUE_MAGIC = 0x45554345
+};
 
 static uint32_t current_position(const Player *player)
 {
@@ -113,17 +121,84 @@ static bool open_book(const Player *player, uint16_t track, HalFile *file)
     return track_path(player, track, path, sizeof path) && hal_file_open(file, path);
 }
 
+static uint32_t le32_at(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 |
+           (uint32_t)bytes[3] << 24;
+}
+
+static bool read_word(HalFile file, uint32_t offset, uint32_t *value)
+{
+    uint8_t bytes[4];
+    bool read = hal_file_read(file, offset, bytes, sizeof bytes);
+    *value = le32_at(bytes);
+    return read;
+}
+
+static uint32_t find_cue_entry(HalFile file, const char *relative)
+{
+    uint8_t slots[CUE_SLOTS_READ * CUE_STORE_SLOT];
+    uint32_t count = 0;
+    if (!hal_file_read(file, 0, slots, CUE_STORE_HEADER) || le32_at(slots) != CUE_MAGIC ||
+        slots[4] != CUE_STORE_VERSION || !read_word(file, 8, &count)) {
+        return 0;
+    }
+    size_t length = 0;
+    while (relative[length] != '\0') {
+        length++;
+    }
+    uint32_t hash = hash_update(HASH_START, relative, length);
+    for (uint32_t first = 0; first < count && first < CUE_STORE_SLOTS; first += CUE_SLOTS_READ) {
+        uint32_t read = count - first < CUE_SLOTS_READ ? count - first : CUE_SLOTS_READ;
+        if (!hal_file_read(file, CUE_STORE_HEADER + first * CUE_STORE_SLOT, slots,
+                           read * CUE_STORE_SLOT)) {
+            return 0;
+        }
+        for (uint32_t index = 0; index < read; index++) {
+            if (le32_at(slots + index * CUE_STORE_SLOT) == hash) {
+                return le32_at(slots + index * CUE_STORE_SLOT + 4);
+            }
+        }
+    }
+    return 0;
+}
+
+static bool read_cue_chapters(Player *player, const LibraryTrack *record, HalFile file)
+{
+    char relative[PLAYER_PATH_CAPACITY];
+    uint32_t entry = 0;
+    bool read = record->chapters <= CHAPTERS_KEPT &&
+                library_read_string(player->library, record->path, relative, sizeof relative) &&
+                (entry = find_cue_entry(file, relative)) != 0 &&
+                hal_file_read(file, entry, &player->chapters,
+                              CUE_ENTRY_HEADER + record->chapters * (uint32_t)CUE_ENTRY_GAP) &&
+                player->chapters.count == record->chapters && player->chapters.step > 0;
+    player->chapters.count = read ? player->chapters.count : 0;
+    player->cue_entry = read ? entry : 0;
+    return read;
+}
+
 static void load_chapters(Player *player, uint16_t track)
 {
     LibraryTrack record;
     HalFile file;
     player->chapters.count = 0;
-    if (!player->spoken || !library_read_track(player->library, track, &record) ||
-        record.chapters == 0 || !open_book(player, track, &file)) {
+    player->cue_entry = 0;
+    if (!library_read_track(player->library, track, &record) || record.chapters == 0) {
+        return;
+    }
+    if (hal_file_open(&file, CUE_SHEETS_PATH)) {
+        bool cued = read_cue_chapters(player, &record, file);
+        hal_file_close(&file);
+        if (cued) {
+            return;
+        }
+    }
+    if (!player->spoken || !open_book(player, track, &file)) {
         return;
     }
     (void)mp4_chapters_read(&player->chapters, (ByteSource){read_book_file, &file}, file.size);
-    if (player->chapters.count > MP4_CHAPTERS_KEPT) {
+    if (player->chapters.count > CHAPTERS_KEPT) {
         player->chapters.count = 0;
     }
     hal_file_close(&file);
@@ -701,7 +776,7 @@ PlayerStatus player_status(const Player *player)
         .spoken = player->has_track && player->spoken,
         .chapters = player->has_track ? player->chapters.count : 0,
         .chapter = player->has_track && player->chapters.count > 0
-                       ? mp4_chapter_at(&player->chapters, position_ms)
+                       ? chapter_at(&player->chapters, position_ms)
                        : 0,
     };
 }

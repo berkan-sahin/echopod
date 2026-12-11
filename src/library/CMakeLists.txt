@@ -47,6 +47,22 @@ add_library(echo_library_scan STATIC
     track_tags.c
 )
 target_include_directories(echo_library_scan PUBLIC include)
+if(CMAKE_CROSSCOMPILING)
+    set_source_files_properties(
+        playlist_reader.c
+        tags_ape.c
+        tags_asf.c
+        tags_id3.c
+        tags_mp4.c
+        tags_mpeg.c
+        tags_qoa.c
+        tags_riff.c
+        tags_vorbis.c
+        track_fields.c
+        track_tags.c
+        PROPERTIES COMPILE_OPTIONS -Os
+    )
+endif()
 target_link_libraries(echo_library_scan
     PUBLIC echo_core echo_image echo_library
     PRIVATE echo_options

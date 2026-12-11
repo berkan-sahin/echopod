@@ -35,6 +35,7 @@ Version 0.16.0 adds Ogg Vorbis, equalizer preset files on the player and shuffle
 | Themes | device | Settings → Display → Theme: Dark, Light, Fjord, Dusk, Neon, Phosphor, Paper, Olive and High contrast, and four that redraw Now Playing in landscape and portrait: Cassette, VU meters, Turntable (a picture disc of the cover) and LCD deck |
 | Theme files | device | Up to 8 `.echotheme` files in `/Themes` on the card: colours, shapes, spacing, accents, icons, wallpapers and fonts, and Home and Now Playing drawn by the theme. Made in the theme editor at https://basilskywalk.github.io/echopod/. Experimental: tried on one player |
 | `.m4b` audiobooks with chapters | device | "Chapter N of M" on Now Playing, a chapter list on ≡, the chapter kept in a one-file book's bookmark; no chapter titles yet |
+| CUE sheets | device | A `.cue` next to an album file gives its album, artist, year and genre, and its tracks play as chapters ("Chapter N of M", the chapter list on ≡); the player's rescan and echo-sync read sheets the same way. No track names on the player yet |
 | QOA playback | device | Mono and stereo, exact seeking, gapless; names from the path, since QOA has no tags |
 | Configurable start screen | sim | Works in the simulator; not yet checked on the player |
 

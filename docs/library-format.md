@@ -43,7 +43,7 @@ Each section directory entry is `u32 offset`, `u32 count`, `u16 record size`, `u
 Field notes:
 - `u32` string fields hold an offset into the strings section.
 - Track `path` is relative to the music root and uses `/`. A track on the player's internal storage has a path under `:internal/`, a top-level folder no FAT or exFAT card can hold (`:` isn't allowed in names): `:internal/Artist/Album/01.flac` is `Artist/Album/01.flac` on internal storage. The folder is sorted among the root's names by its bytes like any other, and its folder record is named `:internal` (the player shows it as "Internal storage"). A library built without internal storage (echo-sync with no internal drive found, or a player whose internal volume didn't mount) has no such paths. Every string is Unicode NFC (composed). FAT cards store names in NFC, but macOS lists them decomposed (NFD), so the indexer recomposes paths, playlist names, playlist entries and tags. The device then matches paths against the card's names without any Unicode tables. Track `artist` indexes the artists section, and `genre` indexes genres.
-- Track `chapters` is the number of chapters in the file's `moov.udta.chpl` atom (Nero chapters, written by m4b-tool, mp4v2 and ffmpeg): 0 when there is none, when it is unreadable or out of order, or when the atom uses a 64-bit size. It holds at most 255. A library built before this field existed has 0 there, and the format version stays 3.
+- Track `chapters` is the number of chapters in the file's `moov.udta.chpl` atom (Nero chapters, written by m4b-tool, mp4v2 and ffmpeg): 0 when there is none, when it is unreadable or out of order, or when the atom uses a 64-bit size. It holds at most 255. A library built before this field existed has 0 there, and the format version stays 3. For a file that a CUE sheet gives two or more tracks (see CUE sheets below), it holds that track count instead, when the file's track list found room in `cues.bin`.
 - Track `replay_gain` is the file's `REPLAYGAIN_TRACK_GAIN` in half decibels, rounded to the nearest (halves away from zero) and held within ±127 (±63.5 dB), 0 when the file has none. The value is read from the tag's leading number (an optional sign, digits, a point and digits, the rest such as ` dB` ignored; only two decimals count). It sits in what was the high byte of a 16-bit `chapters` field, which was always 0, so older libraries read as 0 dB and the version stays 3.
 - An album's tracks are `tracks[first_track .. first_track + track_count)`. Album `replay_gain` is `0xFFFF` when the album's first track has no `REPLAYGAIN_ALBUM_GAIN`; otherwise its low byte is that value as a signed byte in half decibels (read as for tracks) and its high byte 0. The field used to be the reserved `cover`, always `0xFFFF`, so older libraries read as no album gain. Covers live in their own file, keyed by album key (see Covers file).
 - A group's albums are `links[first_link .. first_link + link_count)`. Artists list every album containing at least one of their tracks. Artist and album-artist albums are ordered by year, then title; genre albums are ordered by title. Within each section the groups' links are consecutive and in group order (group `n + 1` starts where group `n` ends). Cover Flow relies on this for album artists to read its order straight from `links`; a file that breaks it gets Cover Flow in album order instead.
@@ -77,6 +77,15 @@ The indexer lists every format stock plays, `.flac`, `.ogg`, `.mp3`, `.m4a` and 
 | album version | `albumversion` | `TXXX` described `ALBUMVERSION` (any case) | `----` named `ALBUMVERSION` (any case, any mean) | `AlbumVersion` | not read |
 
 **Album versions.** When a track has both an album tag and an album version (the `ALBUMVERSION` tag Navidrome uses to tell editions apart; Picard users usually set it from `%_releasecomment%` with a script), the album title becomes `Album (Version)`, for example `Abbey Road (2019 Remix)`. The version is part of the title everywhere (lists, Now Playing, Cover Flow, sorting) and of the album key, so two editions of one album are two albums, each with its own cover and favorite. Albums without a version keep their key, so favorites and stored covers of those survive. A version without an album tag is ignored (the folder name stays the album). Navidrome also reads `MUSICBRAINZ_ALBUMCOMMENT` as the version; EchoPod doesn't.
+
+**CUE sheets.** The indexer and the player's scan read a `.cue` next to an audio file (`tools/cue_sheet.py`, `library/cue_sheet`, the same rules on both sides):
+
+- Which sheet: in the audio file's folder, the first `.cue` (suffix in any case) in name order that is named after the file (`Album.cue` or `Album.flac.cue` for `Album.flac`, the name matched exactly), otherwise the folder's only `.cue`.
+- Reading: like a playlist, UTF-8 with or without a BOM, otherwise Windows-1252; lines trimmed, blank and `#` lines skipped; commands in any case, values quoted or the rest of the line. The sheet's text counts only when it is UTF-8; a sheet in another encoding still gives its track times.
+- What is read: the album's `TITLE`, `PERFORMER`, `REM DATE`, `REM GENRE` and `REM DISCNUMBER` (before the first `TRACK`), and per track its number, `TITLE`, `PERFORMER`, `INDEX 01` and `INDEX 00` (`mm:ss:ff`, 75 frames a second). The first value of each field counts, each text is cleaned and bounded like a tag, and a sheet keeps at most 99 tracks and 4,095 bytes of text.
+- Which tracks: those whose `INDEX 01` comes under the `FILE` whose name, without its folder and extension, is the audio file's (ASCII case folded); a sheet with a single `FILE` that is named after the audio file gives all its tracks whatever the `FILE` says (rips name it `Range.wav` or `CDImage.wav`). Tracks without `INDEX 01` are dropped; starts that go back in time drop the whole sheet. An `INDEX 00` counts as the track's pregap only under the same `FILE` as its `INDEX 01`.
+- The sheet's non-empty texts replace the file's tags: album, album artist and artist from the album's `TITLE` and `PERFORMER`, date, genre and disc from the `REM` lines, and the title from the album's `TITLE`. A file the sheet gives a single track (a rip with one file per track) takes that track's `TITLE`, `PERFORMER` (else the album's) and number instead. Album version and ReplayGain stay the file's.
+- A file the sheet gives two or more tracks plays them as chapters: its track list goes to `cues.bin` (see CUE sheets file) and its `chapters` field holds the count.
 
 An MP3 without ID3v2 uses its ID3v1 tag. The duration is the container's length rounded to the nearest millisecond (FLAC and DSF sample counts, Ogg's last granule (for Opus minus the header's pre-skip, at 48 kHz), an MP3's Xing/Info frame count or its bitrate, MP4's track duration, WAV data length, APE frame counts, ASF play duration minus preroll, DFF DSD data length). `tools/tag_fixture.py` writes one small file per format to `tests/fixtures/tags`, and both the Python indexer and the device reader (`src/library/track_tags`) are tested against them.
 
@@ -248,3 +257,21 @@ The exporter takes, for each album:
 2. otherwise `cover`, `folder`, `front` or `albumart` (`.jpg`, `.jpeg` or `.png`, any case) in a folder holding its tracks
 
 The image is cropped to a centered square and resized with Lanczos filtering, separately for each size. Albums without art are left out and listed when the export finishes; the device draws a plain placeholder for them.
+
+## CUE sheets file
+
+`/.echo/cues.bin` holds the track lists of the files a CUE sheet gives two or more tracks, written by the player's scan and by `library_index.py --cues` and echo-sync. It is separate from the database: a 1 MiB card file (echo-sync keeps a larger existing one at its size), and a scan never writes past its end, so the player and the computer run out of room at the same track. Little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 16 | header: `ECUE`, `u16` version 1, `u16` header size 16, `u32` entry count, `u32` index slots (4,096) |
+| 16 | 4,096 × 8 | index, in scan order: `u32` FNV-1a hash of the track's database `path`, `u32` entry offset; unused slots are zero |
+| 32,784 | | entries |
+
+An entry is the player's chapter table, then a row per track, then the texts:
+
+- `u16` track count, `u16` step (CUE frames per unit), then a `u16` gap per track: track *n*'s start in steps less track *n − 1*'s (the first from 0). The step is the smallest that fits the longest gap, one frame for any gap under 14.5 minutes. Padded with zeros to a multiple of 4 bytes.
+- 16 bytes per track: `u32` start (`INDEX 01`) and `u32` pregap (`INDEX 00`, or the start without one) in CUE frames from the start of the file, then `u32` title and `u32` performer offsets from the entry's start, 0 for none.
+- NUL-terminated UTF-8 texts, each track's title then its performer.
+
+The scan writes the header with a count of 0 before the first entry and the real count after the database is finished, so a scan that stops halfway leaves no chapters rather than wrong ones. The player looks a track up only when its `chapters` field isn't zero, and uses an entry only if its count matches that field.

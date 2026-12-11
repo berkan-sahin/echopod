@@ -23,6 +23,7 @@ add_library(echo_library_scan STATIC
     builder_sort.c
     builder_store.c
     cover_build.c
+    cue_sheet.c
     library_builder.c
     library_builder_albums.c
     library_builder_encode.c
@@ -49,6 +50,7 @@ add_library(echo_library_scan STATIC
 target_include_directories(echo_library_scan PUBLIC include)
 if(CMAKE_CROSSCOMPILING)
     set_source_files_properties(
+        cue_sheet.c
         playlist_reader.c
         tags_ape.c
         tags_asf.c

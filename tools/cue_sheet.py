@@ -135,9 +135,10 @@ def bounded_text(text):
 
 
 class Parse:
-    def __init__(self, sheet, audio_name, clean):
+    def __init__(self, sheet, audio_name, named, clean):
         self.sheet = sheet
         self.audio_name = audio_name
+        self.named = named
         self.clean = clean
         self.files = 0
         self.current_file = NO_FILE
@@ -219,7 +220,7 @@ class Parse:
                 setattr(target, name, self.keep_text(value_of(rest)))
 
     def choose(self):
-        wanted = 0 if self.files == 1 else self.matched
+        wanted = 0 if self.files == 1 and self.named else self.matched
         kept = [track for track in self.sheet.tracks
                 if wanted != NO_FILE and track.file == wanted and track.start is not None]
         if any(later.start < earlier.start for earlier, later in zip(kept, kept[1:])):
@@ -227,11 +228,11 @@ class Parse:
         self.sheet.tracks = kept
 
 
-def read_sheet(data, audio_name, clean=str):
+def read_sheet(data, audio_name, named=True, clean=str):
     """The sheet's tracks for audio_name, or None when it has none for it."""
     text, utf8 = decode(data)
     sheet = CueSheet(text=utf8)
-    parse = Parse(sheet, audio_name, clean)
+    parse = Parse(sheet, audio_name, named, clean)
     for line in lines(text):
         parse.take_line(line)
     parse.choose()

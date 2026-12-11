@@ -14,11 +14,16 @@ static CueSheet sheet;
 static PlaylistReader reader;
 static char line[PLAYLIST_ENTRY_CAPACITY];
 
-static bool read_sheet(const char *text, const char *audio)
+static bool read_named(const char *text, const char *audio, bool named)
 {
     MemorySource memory = {.bytes = (const uint8_t *)text, .size = (uint32_t)strlen(text)};
-    return cue_sheet_read(&sheet, &reader, memory_source(&memory), memory.size, audio, line,
+    return cue_sheet_read(&sheet, &reader, memory_source(&memory), memory.size, audio, named, line,
                           sizeof line);
+}
+
+static bool read_sheet(const char *text, const char *audio)
+{
+    return read_named(text, audio, true);
 }
 
 static const char *text_at(uint16_t offset)
@@ -159,7 +164,7 @@ static void several_files_take_the_tracks_of_the_matching_one(void)
     CHECK_EQUAL(0, sheet.count);
 }
 
-static void a_single_file_sheet_fits_any_name(void)
+static void a_single_file_sheet_named_after_the_file_fits_any_file_name(void)
 {
     static const char TEXT[] = "file CDImage.wav WAVE\n"
                                "track 1 audio\n"
@@ -171,6 +176,8 @@ static void a_single_file_sheet_fits_any_name(void)
     CHECK_EQUAL(2, sheet.count);
     CHECK_EQUAL((120 * 60 + 30) * 75 + 74, sheet.tracks[1].start);
     check_text("Unquoted title here", sheet.tracks[1].title);
+    CHECK(!read_named(TEXT, "Something else.flac", false));
+    CHECK(read_named(TEXT, "CDImage.flac", false));
 }
 
 static void windows_1252_keeps_the_times_and_drops_the_text(void)
@@ -269,7 +276,7 @@ int main(void)
         TEST_CASE(a_whole_album_sheet_gives_its_fields_and_tracks),
         TEST_CASE(an_entry_holds_the_rows_and_their_texts),
         TEST_CASE(several_files_take_the_tracks_of_the_matching_one),
-        TEST_CASE(a_single_file_sheet_fits_any_name),
+        TEST_CASE(a_single_file_sheet_named_after_the_file_fits_any_file_name),
         TEST_CASE(windows_1252_keeps_the_times_and_drops_the_text),
         TEST_CASE(times_out_of_order_reject_the_sheet),
         TEST_CASE(broken_lines_are_skipped),

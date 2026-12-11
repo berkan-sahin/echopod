@@ -186,6 +186,38 @@ static void scanning_the_tag_fixtures_matches_the_pc_indexer(void)
     free(expected);
 }
 
+static void scanning_cue_sheets_matches_the_pc_indexer(void)
+{
+    static uint8_t memory[MEMORY_SIZE];
+    static HostFiles files;
+    static Output output;
+    static Output cues;
+    sim_storage_configure(ECHO_FIXTURE_DIR "/cue_music", NULL);
+    output.length = 0;
+    memset(cues.bytes, 0, sizeof cues.bytes);
+    cues.length = 0;
+    ScanJob job = {
+        .files = {open_dir, next_entry, close_dir, open_file, close_file, &files},
+        .memory = memory,
+        .size = sizeof memory,
+        .scratch = SCRATCH,
+        .sink = {write_output, &output},
+        .cues = {write_output, &cues},
+        .cues_capacity = OUTPUT_CAPACITY,
+    };
+    ScanStats stats;
+    CHECK_EQUAL(SCAN_OK, library_scan(&job, &stats));
+    CHECK_EQUAL(12u, stats.tracks);
+    uint32_t expected_size = 0;
+    uint8_t *expected = read_fixture("cue_music.db", &expected_size);
+    CHECK(library_compare(expected, expected_size, output.bytes, stats.length));
+    free(expected);
+    expected = read_fixture("cue_music.cues", &expected_size);
+    CHECK_EQUAL(expected_size, cues.length);
+    CHECK(expected_size <= OUTPUT_CAPACITY && memcmp(expected, cues.bytes, expected_size) == 0);
+    free(expected);
+}
+
 static void scanning_folders_and_playlists_matches_the_pc_indexer(void)
 {
     static Output output;
@@ -576,6 +608,7 @@ int main(void)
     static const TestCase cases[] = {
         TEST_CASE(scanning_the_tag_fixtures_matches_the_pc_indexer),
         TEST_CASE(scanning_folders_and_playlists_matches_the_pc_indexer),
+        TEST_CASE(scanning_cue_sheets_matches_the_pc_indexer),
         TEST_CASE(left_out_folders_match_the_pc_indexer),
         TEST_CASE(a_folder_that_cannot_be_opened_leaves_the_next_ones_scanned),
         TEST_CASE(a_missing_music_root_says_so),

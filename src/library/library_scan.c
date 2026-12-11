@@ -403,7 +403,8 @@ static bool read_cue(ScanState *state, const ScanJob *job, const char *audio)
     truncate_path(state, level->path_length);
     if (append_path(state, entry_name(state, cue), false) &&
         job->files.open_file(job->files.context, state->path, &source, &size)) {
-        found = cue_sheet_read(&state->cue, &state->playlist, source, size, audio,
+        bool named = cue_sheet_names_audio(entry_name(state, cue), audio);
+        found = cue_sheet_read(&state->cue, &state->playlist, source, size, audio, named,
                                state->entry_text, sizeof state->entry_text);
         job->files.close_file(job->files.context);
     }

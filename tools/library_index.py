@@ -8,6 +8,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
+import cue_sheet
+
 MAGIC = b"EMDB"
 VERSION = 3
 HEADER_SIZE = 128
@@ -370,17 +372,68 @@ def qoa_duration(path):
     return samples / rate
 
 
-def read_track(root, path, prefix=""):
+def folder_cue_names(folder):
+    names = [entry.name for entry in folder.iterdir()
+             if not entry.name.startswith(".") and entry.is_file() and cue_sheet.is_cue(entry.name)]
+    return sorted(names, key=lambda name: name.encode("utf-8", "surrogateescape"))
+
+
+def read_cue(path, cue_names):
+    name = cue_sheet.sheet_for(cue_names, path.name)
+    if name is None:
+        return None
+    try:
+        data = (path.parent / name).read_bytes()
+    except OSError:
+        return None
+    return cue_sheet.read_sheet(data, path.name, cue_sheet.names_audio(name, path.name), tag_text)
+
+
+def cued_tags(tags, sheet):
+    """The file's tags with the CUE sheet's text in their place, as the player's scan does."""
+    if not sheet.text:
+        return tags
+    tags = dict(tags)
+
+    def put(key, value):
+        if value:
+            tags[key] = [value]
+
+    album = sheet.album
+    single = len(sheet.tracks) == 1
+    first = sheet.tracks[0]
+    put("album", album["title"])
+    put("albumartist", album["performer"])
+    put("artist", album["performer"])
+    put("date", album["date"])
+    put("genre", album["genre"])
+    put("discnumber", album["disc"])
+    put("title", first.title if single else album["title"])
+    if single:
+        put("artist", first.performer)
+        put("tracknumber", str(first.number))
+    return tags
+
+
+def read_track(root, path, prefix="", cues=None, cue_names=None):
+    relative = nfc(music_path(prefix, path.relative_to(root)))
     if path.suffix.casefold() == ".qoa":
-        return track_from_tags(nfc(music_path(prefix, path.relative_to(root))), {},
-                               qoa_duration(path))
-    from mutagen import File
-    from tag_skim import open_skimming
-    with open_skimming(path) as handle:
-        audio = File(handle)
-    duration = audio.info.length if audio is not None else 0.0
-    relative = music_path(prefix, path.relative_to(root))
-    return track_from_tags(nfc(relative), normalized_tags(audio), duration, chapter_count(audio))
+        tags, duration, chapters = {}, qoa_duration(path), 0
+    else:
+        from mutagen import File
+        from tag_skim import open_skimming
+        with open_skimming(path) as handle:
+            audio = File(handle)
+        duration = audio.info.length if audio is not None else 0.0
+        tags, chapters = normalized_tags(audio), chapter_count(audio)
+    names = folder_cue_names(path.parent) if cue_names is None else cue_names
+    sheet = read_cue(path, names) if names else None
+    if sheet is not None:
+        tags = cued_tags(tags, sheet)
+        if (len(sheet.tracks) >= 2 and cues is not None
+                and cues.add(fnv1a(relative.encode("utf-8")), sheet)):
+            chapters = len(sheet.tracks)
+    return track_from_tags(relative, tags, duration, chapters)
 
 
 def parse_m3u(text):
@@ -813,12 +866,15 @@ class MusicRoots:
         return [(root, path, prefix) for _, root, path, prefix in found]
 
 
-def scan(root, internal=None, excluded=frozenset()):
+def scan(root, internal=None, excluded=frozenset(), cues=None):
     roots = MusicRoots(root, internal, excluded)
-    tracks, failures = [], []
+    cues = cue_sheet.CueStore() if cues is None else cues
+    tracks, failures, cue_names = [], [], {}
     for base, path, prefix in roots.files(AUDIO_SUFFIXES):
         try:
-            tracks.append(read_track(base, path, prefix))
+            if path.parent not in cue_names:
+                cue_names[path.parent] = folder_cue_names(path.parent)
+            tracks.append(read_track(base, path, prefix, cues, cue_names[path.parent]))
         except Exception as error:
             failures.append(f"{music_path(prefix, path.relative_to(base))}: {error}")
     playlists = [read_playlist(base, path, prefix)
@@ -836,6 +892,7 @@ def parse_arguments():
                         help=f"a {FOLDERS_NAME} naming the top-level folders to leave out, as "
                              "Settings, Music folders on the player does")
     parser.add_argument("--output", type=Path, required=True, help="library.db to write")
+    parser.add_argument("--cues", type=Path, help="cues.bin to write, the CUE sheets' track lists")
     return parser.parse_args()
 
 
@@ -843,7 +900,8 @@ def main():
     arguments = parse_arguments()
     internal = None if arguments.internal is None else arguments.internal.resolve()
     excluded = frozenset() if arguments.folders is None else read_excluded_folders(arguments.folders)
-    tracks, playlists, failures = scan(arguments.music.resolve(), internal, excluded)
+    cues = cue_sheet.CueStore()
+    tracks, playlists, failures = scan(arguments.music.resolve(), internal, excluded, cues)
     for failure in failures:
         print(f"skipped {failure}", file=sys.stderr)
     model = build_library(tracks, playlists)
@@ -854,6 +912,9 @@ def main():
     data = encode_library(model)
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     arguments.output.write_bytes(data)
+    if arguments.cues is not None:
+        arguments.cues.parent.mkdir(parents=True, exist_ok=True)
+        arguments.cues.write_bytes(cues.encode())
     print(f"{len(model.tracks)} tracks, {len(model.albums)} albums, {len(model.artists)} artists, "
           f"{len(model.album_artists)} album artists, {len(model.genres)} genres, "
           f"{len(model.folders)} folders, {len(model.playlists)} playlists, "

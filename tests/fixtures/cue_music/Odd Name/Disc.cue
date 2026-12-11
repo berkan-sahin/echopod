@@ -1,0 +1,12 @@
+PERFORMER "Image Artist"
+TITLE "Image Album"
+FILE "image.wav" WAVE
+  TRACK 01 AUDIO
+    TITLE "One"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Two"
+    INDEX 01 02:00:00
+  TRACK 03 AUDIO
+    TITLE "Three"
+    INDEX 01 04:00:00

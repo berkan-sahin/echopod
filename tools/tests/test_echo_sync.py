@@ -130,9 +130,9 @@ class PlayerFingerprintTest(unittest.TestCase):
     def test_the_counted_names_are_the_players(self):
         counted = ["a.flac", "a.ogg", "a.opus", "a.mp3", "a.m4a", "a.m4b", "a.wav", "a.wma", "a.ape",
                    "a.dsf", "a.dff", "a.qoa", "A.FLAC", "A.QOA", "b.m3u", "b.M3U8", "Folder.JPG",
-                   "front.png", "albumart.jpeg", "cover.png"]
+                   "front.png", "albumart.jpeg", "cover.png", "c.cue", "C.CUE"]
         ignored = ["x.aac", "x.txt", "x.aiff", "x.mp4", "x.flac.txt", "scan 01.jpg",
-                   "covers.jpg", "folder.gif"]
+                   "covers.jpg", "folder.gif", "c.cue.bak"]
         for name in counted:
             self.assertTrue(echo_sync.fingerprint_counts(name.encode(), False), name)
         for name in ignored:
@@ -532,6 +532,9 @@ class SyncTest(unittest.TestCase):
         covers = (self.echo / "covers.bin").read_bytes()
         self.assertEqual(MEBIBYTE, len(covers))
         self.assertEqual((b"EMCV", 1, 1), struct.unpack_from("<4sHH", covers))
+        cues = (self.echo / "cues.bin").read_bytes()
+        self.assertEqual(MEBIBYTE, len(cues))
+        self.assertEqual((b"ECUE", 1, 16, 0, 4096), struct.unpack_from("<4sHHII", cues))
         scan = (self.echo / "scan.bin").read_bytes()
         self.assertEqual(4096, len(scan))
         volume = echo_sync.detect_volume(self.card)

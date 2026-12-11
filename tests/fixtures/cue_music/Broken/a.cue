@@ -1,0 +1,6 @@
+TITLE "Backwards"
+FILE "a.wav" WAVE
+  TRACK 01 AUDIO
+    INDEX 01 02:00:00
+  TRACK 02 AUDIO
+    INDEX 01 01:00:00

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import cover_export
+import cue_sheet
 import echo_history
 import library_index
 
@@ -34,7 +35,8 @@ PATH_CAPACITY = 1024
 MAX_DEPTH = 32
 EXFAT_SIZE_LIMIT = 1 << 32
 COUNTED_SUFFIXES = tuple(sorted(suffix.encode("ascii") for suffix in
-                                library_index.AUDIO_SUFFIXES | library_index.PLAYLIST_SUFFIXES))
+                                library_index.AUDIO_SUFFIXES | library_index.PLAYLIST_SUFFIXES
+                                | {cue_sheet.SUFFIX}))
 ART_NAMES = frozenset(f"{stem}{suffix}".encode("ascii")
                       for stem in cover_export.FOLDER_IMAGE_STEMS
                       for suffix in cover_export.FOLDER_IMAGE_SUFFIXES)
@@ -68,6 +70,7 @@ class CardFile:
 
 LIBRARY_FILE = CardFile("library.db", 4 * MEBIBYTE, library_index.HEADER_SIZE)
 COVERS_FILE = CardFile("covers.bin", 80 * MEBIBYTE, cover_export.HEADER.size)
+CUES_FILE = CardFile("cues.bin", cue_sheet.STORE_BYTES, cue_sheet.STORE_HEADER.size)
 SCAN_FILE = CardFile("scan.bin", 4096, SCAN_RECORD.size)
 
 
@@ -595,7 +598,10 @@ def internal_root(internal):
 
 def build_library(card, internal=None, excluded=frozenset()):
     step("Reading the music...")
-    tracks, playlists, failures = library_index.scan(card, internal_root(internal), excluded)
+    cues_size = existing_size(card / ECHO_FOLDER / CUES_FILE.name)
+    cues = cue_sheet.CueStore(cues_size or CUES_FILE.standard_size)
+    tracks, playlists, failures = library_index.scan(card, internal_root(internal), excluded,
+                                                     cues)
     model = library_index.build_library(tracks, playlists)
     try:
         data = library_index.encode_library(model)
@@ -609,7 +615,7 @@ def build_library(card, internal=None, excluded=frozenset()):
         if playlist.unresolved:
             missing = plural(playlist.unresolved, "entry", "entries")
             print(f"  playlist {playlist.name}: {missing} not found")
-    return model, data
+    return model, data, cues.encode()
 
 
 def album_sources(card, model, library_path, internal=None, excluded=frozenset()):
@@ -703,9 +709,9 @@ def sync(card, volume, options, internal=None, internal_missing=False, excluded=
         step("Fingerprinting the music...")
         before = take_fingerprint(card, volume, internal, excluded)
         print(f"{before.entries:,} files and folders" if before.complete else "incomplete")
-    model, library_data, covers_data = None, None, None
+    model, library_data, cues_data, covers_data = None, None, None, None
     if options.library:
-        model, library_data = build_library(card, internal, excluded)
+        model, library_data, cues_data = build_library(card, internal, excluded)
     if options.covers:
         sources = album_sources(card, model, library_path, internal, excluded)
         covers_data = build_covers(card, sources, volume, options, internal)
@@ -715,6 +721,7 @@ def sync(card, volume, options, internal=None, internal_missing=False, excluded=
     print(f"{'Planned for' if options.dry_run else 'Writing'} {echo}")
     if library_data is not None:
         write_or_report(library_path, library_data, LIBRARY_FILE, options)
+        write_or_report(echo / CUES_FILE.name, cues_data, CUES_FILE, options)
     if covers_data is not None:
         write_or_report(echo / COVERS_FILE.name, covers_data, COVERS_FILE, options)
     recorded = before is not None and record_fingerprint(echo, card, volume, before, options,

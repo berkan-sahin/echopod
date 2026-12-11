@@ -80,12 +80,14 @@ class CueSheetTest(unittest.TestCase):
         self.assertEqual("Split", intro.album["title"])
         self.assertIsNone(cue_sheet.read_sheet(SPLIT, "04 - Other.flac"))
 
-    def test_a_single_file_sheet_fits_any_name(self):
+    def test_a_single_file_sheet_named_after_the_file_fits_any_file_name(self):
         text = (b"file CDImage.wav WAVE\ntrack 1 audio\nindex 1 0:0:0\ntrack 2 audio\n"
                 b"title Unquoted title here\nindex 1 120:30:74\n")
         sheet = cue_sheet.read_sheet(text, "Something else.flac")
         self.assertEqual([0, (120 * 60 + 30) * 75 + 74], [track.start for track in sheet.tracks])
         self.assertEqual("Unquoted title here", sheet.tracks[1].title)
+        self.assertIsNone(cue_sheet.read_sheet(text, "Something else.flac", named=False))
+        self.assertIsNotNone(cue_sheet.read_sheet(text, "CDImage.flac", named=False))
 
     def test_windows_1252_keeps_the_times_and_drops_the_text(self):
         text = (b"PERFORMER \"Bj\xf6rk\"\nTITLE \"Vespertine\"\nFILE \"x.wav\" WAVE\nTRACK 01 AUDIO\n"

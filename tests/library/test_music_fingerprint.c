@@ -216,6 +216,9 @@ static void the_counted_formats_are_the_ones_the_scanner_reads(void)
         bool scanned = track_tags_format_for_name(NAMES[index]) != TAG_FORMAT_UNKNOWN;
         CHECK_EQUAL(scanned, music_fingerprint_counts(NAMES[index], false));
     }
+    CHECK(music_fingerprint_counts("Album.cue", false));
+    CHECK(music_fingerprint_counts("ALBUM.CUE", false));
+    CHECK(!music_fingerprint_counts("Album.cue.bak", false));
 }
 
 static void a_retagged_file_changes_it(void)

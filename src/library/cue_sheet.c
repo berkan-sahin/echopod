@@ -17,6 +17,7 @@ enum {
 typedef struct Parse {
     CueSheet *sheet;
     const char *audio;
+    bool named;
     uint8_t files;
     uint8_t current_file;
     uint8_t matched;
@@ -289,7 +290,7 @@ static void take_line(Parse *parse, const char *line)
 static void choose(const Parse *parse)
 {
     CueSheet *sheet = parse->sheet;
-    uint8_t wanted = parse->files == 1 ? 0 : parse->matched;
+    uint8_t wanted = parse->files == 1 && parse->named ? 0 : parse->matched;
     uint8_t kept = 0;
     for (uint8_t index = 0; index < sheet->count; index++) {
         CueTrack track = sheet->tracks[index];
@@ -306,7 +307,7 @@ static void choose(const Parse *parse)
 }
 
 bool cue_sheet_read(CueSheet *sheet, PlaylistReader *reader, ByteSource source, uint32_t size,
-                    const char *audio_name, char *line, uint32_t line_capacity)
+                    const char *audio_name, bool named, char *line, uint32_t line_capacity)
 {
     sheet->count = 0;
     sheet->used = 1;
@@ -318,6 +319,7 @@ bool cue_sheet_read(CueSheet *sheet, PlaylistReader *reader, ByteSource source, 
     sheet->text = reader->utf8;
     Parse parse = {.sheet = sheet,
                    .audio = audio_name,
+                   .named = named,
                    .files = 0,
                    .current_file = NO_FILE,
                    .matched = NO_FILE,

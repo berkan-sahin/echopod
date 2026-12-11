@@ -50,7 +50,7 @@ typedef struct CueSheet {
 } CueSheet;
 
 bool cue_sheet_read(CueSheet *sheet, PlaylistReader *reader, ByteSource source, uint32_t size,
-                    const char *audio_name, char *line, uint32_t line_capacity);
+                    const char *audio_name, bool named, char *line, uint32_t line_capacity);
 uint32_t cue_sheet_entry_size(const CueSheet *sheet);
 bool cue_sheet_write(const CueSheet *sheet, ByteSink sink, uint32_t offset, uint8_t *buffer,
                      uint32_t capacity);

@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/hash.h"
+#include "library/cue_sheet.h"
 #include "library/playlist_reader.h"
 #include "library/track_fields.h"
 #include "library/track_tags.h"
@@ -15,8 +17,11 @@ enum {
     RESUME_BYTES = (2 + SCAN_NAME_CAPACITY + 3) & ~3,
     NO_RESUME = 0xFFFF,
     MINIMUM_BATCH = 2,
-    ENTRY_OVERHEAD = 8
+    ENTRY_OVERHEAD = 8,
+    CUE_OUT_BYTES = 512
 };
+
+#define NO_CUE UINT32_MAX
 
 typedef struct Level {
     uint32_t start;
@@ -24,6 +29,7 @@ typedef struct Level {
     uint32_t count;
     uint32_t next;
     uint32_t path_length;
+    uint32_t cues;
     bool partial;
 } Level;
 
@@ -45,6 +51,10 @@ typedef struct ScanState {
     char entry_text[PLAYLIST_ENTRY_CAPACITY];
     char playlist_name[SCAN_NAME_CAPACITY];
     char cutoff[SCAN_NAME_CAPACITY];
+    CueSheet cue;
+    uint8_t cue_out[CUE_OUT_BYTES];
+    uint32_t cue_count;
+    uint32_t cue_cursor;
 } ScanState;
 
 typedef struct Listing {
@@ -157,7 +167,12 @@ static ScanResult index_listing(ScanState *state, uint32_t start, uint32_t count
     if (table > state->playlist_floor || (uint64_t)count * 8 > state->playlist_floor - table) {
         return SCAN_FOLDER_TOO_BIG;
     }
-    sorted_offsets(state, start, count);
+    const uint32_t *offsets = sorted_offsets(state, start, count);
+    level->cues = 0;
+    for (uint32_t index = 0; index < count; index++) {
+        level->cues += !entry_is_directory(state, offsets[index]) &&
+                       cue_sheet_is_cue(entry_name(state, offsets[index]));
+    }
     state->listing_used = table + count * 4;
     level->first = table;
     level->count = count;
@@ -357,7 +372,90 @@ static ScanResult builder_result(BuilderResult result)
     return SCAN_WRITE_FAILED;
 }
 
-static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stats)
+static uint32_t find_cue(const ScanState *state, const Level *level, const char *audio)
+{
+    const uint32_t *offsets = (const uint32_t *)(const void *)(state->listing + level->first);
+    uint32_t only = NO_CUE;
+    for (uint32_t index = 0; index < level->count; index++) {
+        uint32_t offset = offsets[index];
+        const char *name = entry_name(state, offset);
+        if (entry_is_directory(state, offset) || !cue_sheet_is_cue(name)) {
+            continue;
+        }
+        if (cue_sheet_names_audio(name, audio)) {
+            return offset;
+        }
+        only = offset;
+    }
+    return level->cues == 1 ? only : NO_CUE;
+}
+
+static bool read_cue(ScanState *state, const ScanJob *job, const char *audio)
+{
+    const Level *level = &state->levels[state->depth - 1];
+    uint32_t cue = level->cues > 0 ? find_cue(state, level, audio) : NO_CUE;
+    if (cue == NO_CUE) {
+        return false;
+    }
+    ByteSource source;
+    uint32_t size = 0;
+    bool found = false;
+    truncate_path(state, level->path_length);
+    if (append_path(state, entry_name(state, cue), false) &&
+        job->files.open_file(job->files.context, state->path, &source, &size)) {
+        found = cue_sheet_read(&state->cue, &state->playlist, source, size, audio,
+                               state->entry_text, sizeof state->entry_text);
+        job->files.close_file(job->files.context);
+    }
+    truncate_path(state, level->path_length);
+    append_path(state, audio, false);
+    return found;
+}
+
+static uint32_t cue_entry_size(const ScanState *state, const ScanJob *job)
+{
+    if (state->cue.count < 2 || state->cue_count >= CUE_STORE_SLOTS) {
+        return 0;
+    }
+    uint32_t size = cue_sheet_entry_size(&state->cue);
+    return job->cues_capacity >= state->cue_cursor && size <= job->cues_capacity - state->cue_cursor
+               ? size
+               : 0;
+}
+
+static void put_le32(uint8_t *bytes, uint32_t value)
+{
+    for (uint32_t index = 0; index < 4; index++) {
+        bytes[index] = (uint8_t)(value >> (8 * index));
+    }
+}
+
+static ScanResult store_cue(ScanState *state, const ScanJob *job, uint32_t size)
+{
+    const char *path = state->path + 1;
+    uint8_t slot[CUE_STORE_SLOT];
+    put_le32(slot, hash_update(HASH_START, path, text_length(path)));
+    put_le32(slot + 4, state->cue_cursor);
+    bool written =
+        job->cues.write(job->cues.context, CUE_STORE_HEADER + state->cue_count * CUE_STORE_SLOT,
+                        slot, sizeof slot) &&
+        cue_sheet_write(&state->cue, job->cues, state->cue_cursor, state->cue_out,
+                        sizeof state->cue_out);
+    state->cue_count++;
+    state->cue_cursor += size;
+    return written ? SCAN_OK : SCAN_WRITE_FAILED;
+}
+
+static bool write_cue_header(const ScanJob *job, uint32_t count)
+{
+    uint8_t header[CUE_STORE_HEADER] = {'E', 'C', 'U', 'E', CUE_STORE_VERSION, 0, CUE_STORE_HEADER};
+    put_le32(header + 8, count);
+    put_le32(header + 12, CUE_STORE_SLOTS);
+    return job->cues_capacity < CUE_STORE_DATA ||
+           job->cues.write(job->cues.context, 0, header, sizeof header);
+}
+
+static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stats, const char *name)
 {
     ByteSource source;
     uint32_t size = 0;
@@ -370,9 +468,18 @@ static ScanResult add_file(ScanState *state, const ScanJob *job, ScanStats *stat
     }
     ScanResult result = SCAN_OK;
     if (read) {
+        uint32_t entry = 0;
+        if (read_cue(state, job, name)) {
+            cue_sheet_apply(&state->cue, &state->tags);
+            entry = cue_entry_size(state, job);
+            state->tags.chapters = entry > 0 ? state->cue.count : state->tags.chapters;
+        }
         track_fields_from_tags(state->path + 1, &state->tags, &state->fields);
         result = builder_result(library_builder_add_track(&state->builder, &state->fields.track));
         stats->tracks += result == SCAN_OK;
+        if (result == SCAN_OK && entry > 0) {
+            result = store_cue(state, job, entry);
+        }
     } else {
         stats->skipped++;
     }
@@ -443,7 +550,7 @@ static ScanResult visit_entry(ScanState *state, const ScanJob *job, ScanStats *s
         return SCAN_PATH_TOO_LONG;
     }
     if (!directory) {
-        ScanResult result = add_file(state, job, stats);
+        ScanResult result = add_file(state, job, stats, name);
         truncate_path(state, state->levels[state->depth - 1].path_length);
         return result;
     }
@@ -586,6 +693,11 @@ ScanResult library_scan(const ScanJob *job, ScanStats *stats)
     }
     state->path[0] = '/';
     truncate_path(state, 1);
+    state->cue_count = 0;
+    state->cue_cursor = CUE_STORE_DATA;
+    if (!write_cue_header(job, 0)) {
+        return SCAN_WRITE_FAILED;
+    }
     ScanResult result = walk(state, job, stats);
     if (result == SCAN_OK && job->progress.report != NULL) {
         job->progress.report(job->progress.context, 0, stats->tracks);
@@ -593,9 +705,12 @@ ScanResult library_scan(const ScanJob *job, ScanStats *stats)
     if (result == SCAN_OK) {
         result = read_playlists(state, job);
     }
-    if (result != SCAN_OK) {
-        return result;
+    if (result == SCAN_OK) {
+        result = builder_result(
+            library_builder_finish(&state->builder, job->sink, job->capacity, &stats->length));
     }
-    return builder_result(
-        library_builder_finish(&state->builder, job->sink, job->capacity, &stats->length));
+    if (result == SCAN_OK && !write_cue_header(job, state->cue_count)) {
+        result = SCAN_WRITE_FAILED;
+    }
+    return result;
 }

@@ -14,6 +14,7 @@ typedef struct LibraryStore {
 } LibraryStore;
 
 extern const char LIBRARY_STORE_PATH[];
+extern const char CUE_SHEETS_PATH[];
 
 bool library_store_open(LibraryStore *store);
 void library_store_close(LibraryStore *store);

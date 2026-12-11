@@ -64,6 +64,8 @@ typedef struct ScanJob {
     ByteSink sink;
     uint32_t capacity;
     ScanProgress progress;
+    ByteSink cues;
+    uint32_t cues_capacity;
 } ScanJob;
 
 #define LIBRARY_SCAN_MAGIC 0x4E414353u

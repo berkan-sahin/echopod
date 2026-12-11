@@ -144,6 +144,13 @@ static bool write_scratch(void *context, uint32_t offset, const void *bytes, uin
     return timed_write(LIBRARY_SCRATCH_PATH, offset, bytes, length);
 }
 
+static bool write_cues(void *context, uint32_t offset, const void *bytes, uint32_t length)
+{
+    (void)context;
+    hal_system_keep_alive();
+    return timed_write(CUE_SHEETS_PATH, offset, bytes, length);
+}
+
 static void report(void *context, uint32_t files, uint32_t tracks)
 {
     RescanFiles *rescan = context;
@@ -295,6 +302,8 @@ RescanOutcome library_rescan_run(RescanProgress progress)
         .sink = {write_library, NULL},
         .capacity = capacity,
         .progress = {report, &files},
+        .cues = {write_cues, NULL},
+        .cues_capacity = reserved_size_of(CUE_SHEETS_PATH),
     };
     run_passes(entry, &job, &outcome);
     hal_file_close(&files.scratch);

@@ -396,6 +396,42 @@ static void put_word(Out *out, uint32_t value, uint32_t size)
     put(out, bytes, size);
 }
 
+static void set_text(TrackTags *tags, TagField field, const char *text)
+{
+    if (text[0] == '\0') {
+        return;
+    }
+    uint32_t index = 0;
+    for (; text[index] != '\0' && index + 1 < TRACK_TAG_TEXT_CAPACITY; index++) {
+        tags->text[field][index] = text[index];
+    }
+    tags->text[field][index] = '\0';
+}
+
+void cue_sheet_apply(const CueSheet *sheet, TrackTags *tags)
+{
+    if (!sheet->text) {
+        return;
+    }
+    const char *album_title = sheet->pool + sheet->album[CUE_TITLE];
+    const char *album_performer = sheet->pool + sheet->album[CUE_PERFORMER];
+    const CueTrack *track = &sheet->tracks[0];
+    bool single = sheet->count == 1;
+    set_text(tags, TAG_ALBUM, album_title);
+    set_text(tags, TAG_ALBUM_ARTIST, album_performer);
+    set_text(tags, TAG_ARTIST, album_performer);
+    set_text(tags, TAG_DATE, sheet->pool + sheet->album[CUE_DATE]);
+    set_text(tags, TAG_GENRE, sheet->pool + sheet->album[CUE_GENRE]);
+    set_text(tags, TAG_DISC, sheet->pool + sheet->album[CUE_DISC]);
+    set_text(tags, TAG_TITLE, single ? sheet->pool + track->title : album_title);
+    if (single) {
+        char number[4] = {(char)('0' + track->number / 100), (char)('0' + track->number / 10 % 10),
+                          (char)('0' + track->number % 10), '\0'};
+        set_text(tags, TAG_ARTIST, sheet->pool + track->performer);
+        set_text(tags, TAG_TRACK, number);
+    }
+}
+
 static uint32_t place_text(const CueSheet *sheet, uint16_t offset, uint32_t *at)
 {
     uint32_t place = offset == 0 ? 0 : *at;
